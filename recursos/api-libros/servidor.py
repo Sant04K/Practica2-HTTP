@@ -4,9 +4,9 @@
     python3 servidor.py 8001       # escucha en http://localhost:8001
     PUERTO=8001 python3 servidor.py
 
-Estado actual: funcionan GET /libros, GET /libros/<id>, HEAD, POST /libros y
-PUT /libros/<id> (405), con ETag, Cache-Control y 304. El resto está sin
-implementar (TODO).
+Estado actual: funcionan GET /libros, GET /libros/<id>, HEAD, POST /libros,
+PUT /libros/<id> (405) y OPTIONS/CORS, con ETag, Cache-Control y 304. El resto
+está sin implementar (TODO).
 """
 
 import hashlib
@@ -24,6 +24,7 @@ LIBROS = [
 ]
 
 CAMPOS_OBLIGATORIOS = ("titulo", "autor")
+ORIGEN_PERMITIDO = "http://localhost:5500"
 
 
 class Manejador(BaseHTTPRequestHandler):
@@ -35,12 +36,18 @@ class Manejador(BaseHTTPRequestHandler):
         self.send_response(codigo)
         if datos:
             self.send_header("Content-Type", "application/json; charset=utf-8")
-        if codigo != 304:
+        if codigo not in (204, 304):
             self.send_header("Content-Length", str(len(datos)))
-        for nombre, valor in (cabeceras or {}).items():
+        cabeceras = dict(cabeceras or {})
+        origen = self.headers.get("Origin")
+        if origen:
+            cabeceras["Vary"] = "Origin"
+            if origen == ORIGEN_PERMITIDO:
+                cabeceras["Access-Control-Allow-Origin"] = ORIGEN_PERMITIDO
+        for nombre, valor in cabeceras.items():
             self.send_header(nombre, valor)
         self.end_headers()
-        if datos and self.command != "HEAD" and codigo != 304:
+        if datos and self.command != "HEAD" and codigo not in (204, 304):
             self.wfile.write(datos)
 
     def leer_json(self):
@@ -144,8 +151,28 @@ class Manejador(BaseHTTPRequestHandler):
             )
         return self.responder(404, {"error": "No encontrado"})
 
+    def do_OPTIONS(self):
+        self.descartar_cuerpo()
+        ruta = self.path.split("?", 1)[0]
+        if ruta != "/libros":
+            if not ruta.startswith("/libros/"):
+                return self.responder(404, {"error": "No encontrado"})
+            try:
+                int(ruta.rsplit("/", 1)[-1])
+            except ValueError:
+                return self.responder(404, {"error": "No encontrado"})
+
+        cabeceras = {}
+        if self.headers.get("Origin") == ORIGEN_PERMITIDO:
+            cabeceras = {
+                "Access-Control-Allow-Origin": ORIGEN_PERMITIDO,
+                "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+                "Access-Control-Allow-Headers": "Content-Type, If-None-Match",
+                "Access-Control-Max-Age": "600",
+            }
+        return self.responder(204, None, cabeceras)
+
     # TODO: do_DELETE → DELETE /libros/<id>: 204 si se borra, 404 si no existe
-    # TODO: do_OPTIONS→ CORS: responder al preflight y permitir el origen
 
 
 def puerto_elegido():

@@ -4,8 +4,8 @@
     python3 servidor.py 8001       # escucha en http://localhost:8001
     PUERTO=8001 python3 servidor.py
 
-Estado actual: funcionan GET /libros y GET /libros/<id>. El resto está sin
-implementar (TODO).
+Estado actual: funcionan GET /libros, GET /libros/<id> y POST /libros. El resto
+está sin implementar (TODO).
 """
 
 import json
@@ -20,6 +20,8 @@ LIBROS = [
     {"id": 2, "titulo": "Rayuela", "autor": "Julio Cortázar", "anio": 1963},
     {"id": 3, "titulo": "La colmena", "autor": "Camilo José Cela", "anio": 1951},
 ]
+
+CAMPOS_OBLIGATORIOS = ("titulo", "autor", "anio")
 
 
 class Manejador(BaseHTTPRequestHandler):
@@ -38,6 +40,15 @@ class Manejador(BaseHTTPRequestHandler):
         if datos and self.command != "HEAD":
             self.wfile.write(datos)
 
+    def leer_json(self):
+        try:
+            longitud = int(self.headers.get("Content-Length", "0"))
+            if longitud <= 0:
+                return None
+            return json.loads(self.rfile.read(longitud).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+
     def do_GET(self):
         ruta = self.path.split("?", 1)[0]
         if ruta == "/libros":
@@ -53,7 +64,28 @@ class Manejador(BaseHTTPRequestHandler):
         # TODO: cabeceras de caché (ETag y Cache-Control) y respuesta 304
         return self.responder(404, {"error": "No encontrado"})
 
-    # TODO: do_POST   → POST /libros: 201 con Location, 400 si faltan datos
+    def do_POST(self):
+        datos = self.leer_json()
+        ruta = self.path.split("?", 1)[0]
+        if ruta != "/libros":
+            return self.responder(404, {"error": "No encontrado"})
+
+        if not isinstance(datos, dict):
+            return self.responder(400, {"error": "El cuerpo debe ser un objeto JSON válido"})
+
+        faltan = [campo for campo in CAMPOS_OBLIGATORIOS if datos.get(campo) in (None, "")]
+        if faltan:
+            return self.responder(400, {"error": "Faltan datos: " + ", ".join(faltan)})
+
+        libro = {
+            "id": max((libro["id"] for libro in LIBROS), default=0) + 1,
+            "titulo": datos["titulo"],
+            "autor": datos["autor"],
+            "anio": datos["anio"],
+        }
+        LIBROS.append(libro)
+        return self.responder(201, libro, {"Location": f"/libros/{libro['id']}"})
+
     # TODO: do_DELETE → DELETE /libros/<id>: 204 si se borra, 404 si no existe
     # TODO: do_HEAD   → como GET pero sin cuerpo
     # TODO: do_OPTIONS→ CORS: responder al preflight y permitir el origen

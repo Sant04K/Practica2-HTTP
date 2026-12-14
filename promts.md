@@ -1,0 +1,12 @@
+# Registro de peticiones que modificaron el proyecto
+
+Solo se incluyen las peticiones que implicaron cambios en el proyecto. Las consultas y preguntas se han omitido.
+
+| Nº | Prompt (resumido) | Qué hizo el agente | Qué corregí yo |
+|---|---|---|---|
+| 1 | Implementa `GET /libros/<id>`: 200 con el libro, 404 con mensaje de error si no existe, y que nunca devuelva 200 con una lista vacía. | Modificó `recursos/api-libros/servidor.py`: añadió la ruta individual, búsqueda por id, respuesta 404 con `{"error": "No encontrado"}` y manejo de query string. Actualizó el docstring. | — |
+| 2 | Ahora debería crear un recurso con POST; ¿la petición es similar al GET pero rellenando la colección? | Implementó `POST /libros`: lectura del cuerpo JSON, validación, respuesta 201 con `Location` y 400 si faltaban datos. También leyó el cuerpo antes de responder para no desincronizar conexiones keep-alive. | Luego concreté que solo `titulo` y `autor` son obligatorios, dejando `anio` como opcional. |
+| 3 | Crear recursos: `POST /libros` con 201, `Location` y el libro en el cuerpo; 400 si faltan `titulo` o `autor`. Añadir `PUT /libros/<id>` con 405 y cabecera `Allow`. Comprobar los casos y explicar 201 frente a 200 y 405 frente a 404. | Ajustó el POST para exigir solo `titulo` y `autor`, hizo opcional `anio`, añadió `do_PUT` con 405 y `Allow`, y verificó los casos solicitados. | — |
+| 4 | Pedir al agente ETag y `Cache-Control: max-age=60` en GET y HEAD, devolver 304 cuando coincida `If-None-Match`, demostrar el 304 y comprobar que el ETag cambia al añadir un libro. | Añadió ETag mediante hash SHA-256, `Cache-Control`, respuesta 304 sin cuerpo, `do_HEAD` y comprobaciones del 304 y del cambio de ETag tras un POST. | — |
+| 5 | CORS: implementar `do_OPTIONS` con respuesta al preflight, `Access-Control-Allow-Origin` solo para `http://localhost:5500`, `Allow-Methods`, `Allow-Headers` y `Max-Age`; comprobarlo con curl. | Añadió `do_OPTIONS` con 204, cabeceras CORS condicionadas al origen permitido, `Vary: Origin` y `Access-Control-Allow-Origin` también en las respuestas reales. Lo comprobó con origen permitido y no permitido. | — |
+| 6 | Crear `consulta_tiempo.py` con urllib para consultar la temperatura actual en Open-Meteo, tratar timeout, códigos distintos de 200 y JSON inválido, devolviendo código de salida distinto de cero si falla. | Creó `consulta_tiempo.py` en la raíz con las coordenadas de Madrid, timeout de 10 segundos, códigos de salida 0/1/2/3, validación del JSON y de la temperatura, y pruebas de éxito y error. | — |

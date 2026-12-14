@@ -4,10 +4,12 @@
     python3 servidor.py 8001       # escucha en http://localhost:8001
     PUERTO=8001 python3 servidor.py
 
-Estado actual: funcionan GET /libros, GET /libros/<id>, POST /libros y
-PUT /libros/<id> (405). El resto está sin implementar (TODO).
+Estado actual: funcionan GET /libros, GET /libros/<id>, HEAD, POST /libros y
+PUT /libros/<id> (405), con ETag, Cache-Control y 304. El resto está sin
+implementar (TODO).
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -33,11 +35,12 @@ class Manejador(BaseHTTPRequestHandler):
         self.send_response(codigo)
         if datos:
             self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(datos)))
+        if codigo != 304:
+            self.send_header("Content-Length", str(len(datos)))
         for nombre, valor in (cabeceras or {}).items():
             self.send_header(nombre, valor)
         self.end_headers()
-        if datos and self.command != "HEAD":
+        if datos and self.command != "HEAD" and codigo != 304:
             self.wfile.write(datos)
 
     def leer_json(self):
@@ -57,10 +60,33 @@ class Manejador(BaseHTTPRequestHandler):
         if longitud > 0:
             self.rfile.read(longitud)
 
+    def calcular_etag(self, cuerpo):
+        datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")
+        return '"' + hashlib.sha256(datos).hexdigest() + '"'
+
+    def if_none_match_coincide(self, etag):
+        cabecera = self.headers.get("If-None-Match")
+        if not cabecera:
+            return False
+        for valor in cabecera.split(","):
+            valor = valor.strip()
+            if valor == "*" or valor == etag:
+                return True
+            if valor.startswith("W/") and valor[2:] == etag:
+                return True
+        return False
+
+    def responder_lectura(self, cuerpo):
+        etag = self.calcular_etag(cuerpo)
+        cabeceras = {"ETag": etag, "Cache-Control": "max-age=60"}
+        if self.if_none_match_coincide(etag):
+            return self.responder(304, None, cabeceras)
+        return self.responder(200, cuerpo, cabeceras)
+
     def do_GET(self):
         ruta = self.path.split("?", 1)[0]
         if ruta == "/libros":
-            return self.responder(200, LIBROS)
+            return self.responder_lectura(LIBROS)
         if ruta.startswith("/libros/"):
             try:
                 id_libro = int(ruta.rsplit("/", 1)[-1])
@@ -68,9 +94,11 @@ class Manejador(BaseHTTPRequestHandler):
                 return self.responder(404, {"error": "No encontrado"})
             libro = next((libro for libro in LIBROS if libro["id"] == id_libro), None)
             if libro is not None:
-                return self.responder(200, libro)
-        # TODO: cabeceras de caché (ETag y Cache-Control) y respuesta 304
+                return self.responder_lectura(libro)
         return self.responder(404, {"error": "No encontrado"})
+
+    def do_HEAD(self):
+        return self.do_GET()
 
     def do_POST(self):
         datos = self.leer_json()
@@ -117,7 +145,6 @@ class Manejador(BaseHTTPRequestHandler):
         return self.responder(404, {"error": "No encontrado"})
 
     # TODO: do_DELETE → DELETE /libros/<id>: 204 si se borra, 404 si no existe
-    # TODO: do_HEAD   → como GET pero sin cuerpo
     # TODO: do_OPTIONS→ CORS: responder al preflight y permitir el origen
 
 

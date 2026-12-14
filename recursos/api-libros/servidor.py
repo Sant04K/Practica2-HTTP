@@ -4,8 +4,8 @@
     python3 servidor.py 8001       # escucha en http://localhost:8001
     PUERTO=8001 python3 servidor.py
 
-Estado actual: funcionan GET /libros, GET /libros/<id> y POST /libros. El resto
-está sin implementar (TODO).
+Estado actual: funcionan GET /libros, GET /libros/<id>, POST /libros y
+PUT /libros/<id> (405). El resto está sin implementar (TODO).
 """
 
 import json
@@ -21,7 +21,7 @@ LIBROS = [
     {"id": 3, "titulo": "La colmena", "autor": "Camilo José Cela", "anio": 1951},
 ]
 
-CAMPOS_OBLIGATORIOS = ("titulo", "autor", "anio")
+CAMPOS_OBLIGATORIOS = ("titulo", "autor")
 
 
 class Manejador(BaseHTTPRequestHandler):
@@ -48,6 +48,14 @@ class Manejador(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(longitud).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             return None
+
+    def descartar_cuerpo(self):
+        try:
+            longitud = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return
+        if longitud > 0:
+            self.rfile.read(longitud)
 
     def do_GET(self):
         ruta = self.path.split("?", 1)[0]
@@ -81,15 +89,36 @@ class Manejador(BaseHTTPRequestHandler):
             "id": max((libro["id"] for libro in LIBROS), default=0) + 1,
             "titulo": datos["titulo"],
             "autor": datos["autor"],
-            "anio": datos["anio"],
         }
+        if "anio" in datos:
+            libro["anio"] = datos["anio"]
         LIBROS.append(libro)
         return self.responder(201, libro, {"Location": f"/libros/{libro['id']}"})
+
+    def do_PUT(self):
+        self.descartar_cuerpo()
+        ruta = self.path.split("?", 1)[0]
+        if ruta == "/libros":
+            return self.responder(
+                405,
+                {"error": "Método no permitido"},
+                {"Allow": "GET, POST"},
+            )
+        if ruta.startswith("/libros/"):
+            try:
+                int(ruta.rsplit("/", 1)[-1])
+            except ValueError:
+                return self.responder(404, {"error": "No encontrado"})
+            return self.responder(
+                405,
+                {"error": "Método no permitido"},
+                {"Allow": "GET"},
+            )
+        return self.responder(404, {"error": "No encontrado"})
 
     # TODO: do_DELETE → DELETE /libros/<id>: 204 si se borra, 404 si no existe
     # TODO: do_HEAD   → como GET pero sin cuerpo
     # TODO: do_OPTIONS→ CORS: responder al preflight y permitir el origen
-    # TODO: do_PUT    → 405 Method Not Allowed con la cabecera Allow
 
 
 def puerto_elegido():
